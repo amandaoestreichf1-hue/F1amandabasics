@@ -364,6 +364,7 @@ function ExportPanel({ state, assets, fps, setFps, notify, timeRef }) {
   const [alphaOk, setAlphaOk] = useState(null);
   const [keyColor, setKeyColor] = useState('#00ff00');
   const [keepShadow, setKeepShadow] = useState(false);
+  const [dryEnd, setDryEnd] = useState(true);
   const [more, setMore] = useState(false);
   const abortRef = useRef(null);
   useEffect(() => {
@@ -380,7 +381,7 @@ function ExportPanel({ state, assets, fps, setFps, notify, timeRef }) {
     const onProgress = (p) => setBusy({ kind, p });
     try {
       if (kind === 'chroma') {
-        const { blob, ext } = await exportChroma(state, assets, { fps, key: keyColor, keepShadow, onProgress, signal: ac.signal });
+        const { blob, ext } = await exportChroma(state, assets, { fps, key: keyColor, keepShadow, dryEnd, onProgress, signal: ac.signal });
         if (await download(blob, `${base}_${fps}fps_${keyColor === '#00ff00' ? 'verde' : 'azul'}.${ext}`)) notify(`Vídeo com fundo ${keyColor === '#00ff00' ? 'verde' : 'azul'} exportado (${(blob.size / 1e6).toFixed(1)} MB) ✓`);
       } else if (kind === 'webm') {
         const blob = await exportWebM(state, assets, { fps, onProgress, signal: ac.signal });
@@ -415,6 +416,8 @@ function ExportPanel({ state, assets, fps, setFps, notify, timeRef }) {
       <div className="rounded-md border border-[#c0b4fc]/40 bg-[#c0b4fc]/5 p-3 space-y-2">
         <div className="text-[12px] text-newsprint font-semibold">📱 Para o CapCut no celular / iPad</div>
         <Segmented value={keyColor} onChange={setKeyColor} options={[['#00ff00', '🟩 Fundo verde'], ['#0047ff', '🟦 Fundo azul']]} />
+        <Toggle label="Fim seco (termina parado, sem fade)" value={dryEnd} onChange={setDryEnd} />
+        {!dryEnd && <div className="text-[11px] text-amber-200/80 -mt-1">Com saída animada, os últimos quadros podem ficar com tom da cor do fundo depois do recorte.</div>}
         <Toggle label="Manter sombras (pode deixar borda no recorte)" value={keepShadow} onChange={setKeepShadow} />
         <Btn variant="primary" className="w-full" disabled={!!busy} onClick={() => run('chroma')}>⬇ Vídeo .mp4 com fundo de cor</Btn>
         <div className="text-[11px] text-stone-400 leading-relaxed">

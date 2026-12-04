@@ -5,7 +5,8 @@ import { ease, clamp } from './easing.js';
 
 // Global look knobs (set by the renderer every frame)
 // look: 'soft' (her lilac, handwritten language) | 'collage' (newspaper cut-outs)
-export const STYLE = { tear: 1, look: 'soft', sport: 'f1' };
+// chroma: rendering for a green/blue-screen export — avoid semi-transparent frames that would mix with the key colour
+export const STYLE = { tear: 1, look: 'soft', sport: 'f1', chroma: false };
 const soft = () => STYLE.look === 'soft';
 
 // Hard shadow ("sombra seca"): an offset copy of the shape

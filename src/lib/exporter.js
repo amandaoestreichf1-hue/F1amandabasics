@@ -134,13 +134,14 @@ export async function exportStillPNG(state, assets, time) {
 
 // Chroma-key export: the animation over a solid key colour, as an opaque MP4 (H.264).
 // Works everywhere — in CapCut (phone / iPad): Recortar > Chroma key, pick the colour.
-export async function exportChroma(state, assets, { fps = 30, key = '#00ff00', keepShadow = false, onProgress, signal } = {}) {
+export async function exportChroma(state, assets, { fps = 30, key = '#00ff00', keepShadow = false, dryEnd = true, onProgress, signal } = {}) {
   const { c, ctx } = makeCanvas();
   const out = document.createElement('canvas');
   out.width = W;
   out.height = H;
   const octx = out.getContext('2d', { alpha: false });
-  const st = keepShadow ? state : { ...state, shadow: { ...state.shadow, on: false } };
+  // no fades on a key colour: they would leave green/blue frames after keying
+  const st = { ...state, chroma: true, holdEnd: dryEnd ? true : state.holdEnd, shadow: keepShadow ? state.shadow : { ...state.shadow, on: false } };
   const frames = Math.max(1, Math.round(state.duration * fps));
   let codec = 'avc', format = new Mp4OutputFormat({ fastStart: 'in-memory' }), ext = 'mp4';
   if (!(await canEncodeVideo('avc', { width: W, height: H }).catch(() => false))) {

@@ -50,6 +50,7 @@ export function renderFrame(ctx, state, assets, time, { editor = false } = {}) {
   STYLE.tear = state.tear ?? 1;
   STYLE.look = state.look || 'soft';
   STYLE.sport = state.sport || 'f1';
+  STYLE.chroma = !!state.chroma;
   FONT_REMAP.Courier = STYLE.look === 'soft' ? 'Hand' : undefined;
   const transition = isTransition(tpl);
   // "Terminar parado": overlays never reach their exit; the clip simply ends on the held frame

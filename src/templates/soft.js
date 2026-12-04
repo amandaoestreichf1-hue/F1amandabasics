@@ -1,6 +1,6 @@
 // "Lilás" family: templates modeled on the creator's own edits — lilac handwritten titles,
 // lilac/linen gingham, crumpled graph paper, floating cut-out heads, hand-drawn circles & arrows.
-import { setFont, graphLines, crumpleTexture, weaveOver, handCircle, handArrow, photoSlot, wrapLines, drawImageCover } from '../lib/paper.js';
+import { STYLE, setFont, graphLines, crumpleTexture, weaveOver, handCircle, handArrow, photoSlot, wrapLines, drawImageCover } from '../lib/paper.js';
 import { rng } from '../lib/rng.js';
 import { slot, ease, range, clamp } from './common.js';
 
@@ -17,7 +17,7 @@ export function sceneBg(rc, kind, { enter = 'zoom', inLen = 0.3, outLen = 0.22 }
   } else if (enter === 'zoom') {
     // soft "breathing" zoom in + fade, then a gentle drift while on screen
     const sc = 1.12 - 0.12 * ease.outCubic(kin) + 0.03 * range(t, 0, dur) + 0.04 * ease.inCubic(kout);
-    ctx.globalAlpha *= ease.outCubic(kin) * (1 - ease.inCubic(kout));
+    if (!STYLE.chroma) ctx.globalAlpha *= ease.outCubic(kin) * (1 - ease.inCubic(kout));
     ctx.translate(W / 2, H / 2);
     ctx.scale(sc, sc);
     ctx.translate(-W / 2, -H / 2);
@@ -70,7 +70,7 @@ export function revealText(ctx, text, { x, y, fontId, size, color, align = 'cent
     ctx.shadowColor = glow;
     ctx.shadowBlur = size * 0.18;
   }
-  const outA = 1 - ease.inCubic(out);
+  const outA = STYLE.chroma ? (out < 1 ? 1 : 0) : 1 - ease.inCubic(out);
   const baseA = ctx.globalAlpha;
   lines.forEach((line, li) => {
     const ly = y + li * lh;
@@ -98,7 +98,7 @@ export function revealText(ctx, text, { x, y, fontId, size, color, align = 'cent
       if (k > 0) {
         const s = popScale + (1 - popScale) * ease.outBack(k, 2.2);
         ctx.save();
-        ctx.globalAlpha = baseA * clamp(k * 3) * outA;
+        ctx.globalAlpha = baseA * (STYLE.chroma ? 1 : clamp(k * 3)) * outA;
         ctx.translate(lx + ww / 2, ly + (1 - ease.outCubic(k)) * size * 0.18);
         ctx.scale(s * (1 - out * 0.12), s * (1 - out * 0.12));
         ctx.textAlign = 'center';

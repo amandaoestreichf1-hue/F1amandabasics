@@ -21,10 +21,18 @@ function trackPoints(id, reverse) {
   return pts;
 }
 
-// Corner detection from heading change. Returns [{i, dir}] in lap order.
+// Official number of turns per circuit (2026 layouts)
+export const OFFICIAL_TURNS = {
+  australia: 14, china: 16, japao: 18, bahrein: 15, arabia: 27, miami: 19, canada: 14, monaco: 19,
+  barcelona: 14, austria: 10, silverstone: 18, spa: 19, hungria: 14, zandvoort: 14, monza: 11, madrid: 22,
+  baku: 20, singapura: 19, austin: 20, mexico: 17, interlagos: 15, vegas: 17, catar: 16, abudhabi: 16,
+};
+
+// Corner detection: the `count` sharpest bends of the lap (peaks of turning rate),
+// kept apart from each other, returned in lap order. Returns [{i, dir}].
 const turnCache = new Map();
-export function detectTurns(id, reverse, sensitivity = 0.5) {
-  const key = `${id}|${reverse}|${sensitivity}`;
+export function detectTurns(id, reverse, count) {
+  const key = `${id}|${reverse}|${count}`;
   if (turnCache.has(key)) return turnCache.get(key);
   const P = trackPoints(id, reverse);
   const h = P.map((p, i) => {
@@ -37,43 +45,30 @@ export function detectTurns(id, reverse, sensitivity = 0.5) {
     while (d < -Math.PI) d += Math.PI * 2;
     return d;
   });
-  // smoothed turning rate over a window
-  const win = 4;
+  const win = 2;
   const k = dA.map((_, i) => {
     let s = 0;
     for (let j = -win; j <= win; j++) s += dA[(i + j + N) % N];
     return s;
   });
-  const thr = (0.85 - sensitivity * 0.6); // radians over the window
-  const turns = [];
-  let i = 0;
-  // start scanning from a straight-ish point so a corner isn't split at index 0
-  let start = 0;
-  for (let j = 0; j < N; j++) if (Math.abs(k[j]) < thr * 0.5) { start = j; break; }
-  while (i < N) {
-    const idx = (start + i) % N;
-    if (Math.abs(k[idx]) >= thr) {
-      let best = idx, bestV = Math.abs(k[idx]), sign = Math.sign(k[idx]);
-      let j = i;
-      while (j < N && Math.abs(k[(start + j) % N]) >= thr * 0.6 && Math.sign(k[(start + j) % N]) === sign) {
-        const id2 = (start + j) % N;
-        if (Math.abs(k[id2]) > bestV) { bestV = Math.abs(k[id2]); best = id2; }
-        j++;
-      }
-      turns.push({ i: best, dir: sign });
-      i = j + 2;
-    } else i++;
+  const at = (i) => Math.abs(k[(i + N) % N]);
+  // local maxima of the turning rate
+  const cands = [];
+  for (let i = 0; i < N; i++) {
+    let isMax = at(i) > 0.06;
+    for (let j = -3; j <= 3 && isMax; j++) if (j && at(i + j) > at(i)) isMax = false;
+    if (isMax) cands.push(i);
   }
-  turns.sort((a, b) => a.i - b.i);
-  // merge very close corners of the same direction (one physical corner)
-  const merged = [];
-  turns.forEach((t) => {
-    const last = merged[merged.length - 1];
-    if (last && t.i - last.i < 6 && last.dir === t.dir) return;
-    merged.push(t);
-  });
-  turnCache.set(key, merged);
-  return merged;
+  cands.sort((x, y) => at(y) - at(x));
+  const minGap = 5;
+  const picked = [];
+  for (const i of cands) {
+    if (picked.length >= count) break;
+    if (picked.every((q) => Math.min(Math.abs(q - i), N - Math.abs(q - i)) >= minGap)) picked.push(i);
+  }
+  const turns = picked.sort((x, y) => x - y).map((i) => ({ i, dir: Math.sign(k[i]) }));
+  turnCache.set(key, turns);
+  return turns;
 }
 
 function fitTransform(P, { cx, cy, boxW, boxH, rot }) {
@@ -171,7 +166,7 @@ export const circuitMap = {
     { key: 'posY', label: 'Posição vertical', type: 'range', min: 0.3, max: 0.7, step: 0.01, default: 0.52, group: 'Layout' },
     { key: 's1', label: 'Fim do setor 1 (% da volta)', type: 'range', min: 10, max: 60, step: 1, default: 33, group: 'Ajustes finos' },
     { key: 's2', label: 'Fim do setor 2 (% da volta)', type: 'range', min: 40, max: 90, step: 1, default: 66, group: 'Ajustes finos' },
-    { key: 'sens', label: 'Sensibilidade das curvas', type: 'range', min: 0, max: 1, step: 0.05, default: 0.5, group: 'Ajustes finos' },
+    { key: 'turnCount', label: 'Quantidade de curvas (0 = número oficial)', type: 'range', min: 0, max: 30, step: 1, default: 0, group: 'Ajustes finos' },
     { key: 'reverse', label: 'Inverter sentido', type: 'toggle', default: false, group: 'Ajustes finos' },
   ],
   render(rc) {
@@ -184,7 +179,7 @@ export const circuitMap = {
     const cy = H * P.posY;
     const fit = fitTransform(base, { cx: W / 2, cy, boxW: W * 0.8 * P.scale, boxH: H * 0.42 * P.scale, rot: (P.rot * Math.PI) / 180 });
     const pts = fit.pts;
-    const turns = detectTurns(c.id, P.reverse, P.sens);
+    const turns = detectTurns(c.id, P.reverse, P.turnCount || OFFICIAL_TURNS[c.id] || 15);
     const tw = P.width;
     const t0 = P.bg !== 'none' && P.bgEnter !== 'cut' ? 0.22 : 0.05;
     const drawDur = 1.25;
@@ -279,15 +274,49 @@ export const circuitMap = {
     }
     // numbered turns, popping in order
     if (P.turns) {
+      // place every number outside its corner, then push apart any that collide
+      const placed = turns.map((tn) => {
+        const p = pts[tn.i];
+        const a = pts[(tn.i - 6 + N) % N], b = pts[(tn.i + 6) % N];
+        let ix = (a[0] + b[0]) / 2 - p[0], iy = (a[1] + b[1]) / 2 - p[1];
+        let l = Math.hypot(ix, iy);
+        if (l < 1e-3) { const q = pts[(tn.i + 1) % N]; ix = -(q[1] - p[1]); iy = q[0] - p[0]; l = Math.hypot(ix, iy) || 1; }
+        return { p, nx: -ix / l, ny: -iy / l, off: (lw / 2 + 30) / Math.sqrt(Z) };
+      });
+      // try spots around each corner (angles × distances) and keep the first that is free
+      const R1 = (turns.length > 20 ? 18 : 22) / Math.sqrt(Z);
+      const clearTrack = (x, y, r) => {
+        for (let j = 0; j < N; j++) if (Math.hypot(pts[j][0] - x, pts[j][1] - y) < r + lw / 2 + 3) return false;
+        return true;
+      };
+      const taken = [];
+      placed.forEach((o) => {
+        const base = Math.atan2(o.ny, o.nx);
+        let best = null;
+        const angles = [0, 0.5, -0.5, 1, -1, 1.5, -1.5, 2.1, -2.1, Math.PI];
+        for (let d = lw / 2 + R1 + 6; d < lw / 2 + R1 + 110 && !best; d += 12) {
+          for (const da of angles) {
+            const x = o.p[0] + Math.cos(base + da) * d, y = o.p[1] + Math.sin(base + da) * d;
+            if (clearTrack(x, y, R1) && taken.every(([qx, qy]) => Math.hypot(qx - x, qy - y) >= R1 * 2 + 4)) { best = [x, y]; break; }
+          }
+        }
+        o.xy = best || [o.p[0] + o.nx * (lw / 2 + R1 + 6), o.p[1] + o.ny * (lw / 2 + R1 + 6)];
+        taken.push(o.xy);
+      });
+      const pos = (o) => o.xy;
       turns.forEach((tn, n) => {
         const k = range(t, afterDraw + n * 0.07, afterDraw + n * 0.07 + 0.22);
         if (k <= 0) return;
-        const p = pts[tn.i];
-        const a = pts[(tn.i - 8 + N) % N], b = pts[(tn.i + 8) % N];
-        let ix = (a[0] + b[0]) / 2 - p[0], iy = (a[1] + b[1]) / 2 - p[1];
-        const l = Math.hypot(ix, iy) || 1;
-        const off = (lw + 34) / Math.sqrt(Z);
-        const lx = p[0] - (ix / l) * off, ly = p[1] - (iy / l) * off;
+        const p = placed[n].p;
+        const [lx, ly] = pos(placed[n]);
+        // thin leader when the number had to move away from its corner
+        if (Math.hypot(lx - p[0], ly - p[1]) > lw / 2 + R1 * 2 + 14) {
+          ctx.save();
+          ctx.globalAlpha *= 0.6 * clamp(k * 2);
+          ctx.strokeStyle = '#1f1b24'; ctx.lineWidth = 2 / Math.sqrt(Z);
+          ctx.beginPath(); ctx.moveTo(p[0], p[1]); ctx.lineTo(lx, ly); ctx.stroke();
+          ctx.restore();
+        }
         const sc = ease.outBack(k, 2.2) / Math.sqrt(Z);
         const isF = focusTurn && tn === focusTurn;
         ctx.save();
@@ -296,8 +325,9 @@ export const circuitMap = {
         ctx.fillStyle = isF ? P.focusColor : '#fbf9f3';
         ctx.strokeStyle = '#1f1b24';
         ctx.lineWidth = 3;
-        ctx.beginPath(); ctx.arc(0, 0, 22, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
-        setFont(ctx, 'Hand', 28);
+        const rr = R1 * Math.sqrt(Z);
+        ctx.beginPath(); ctx.arc(0, 0, rr, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+        setFont(ctx, 'Hand', rr * 1.25);
         if ('letterSpacing' in ctx) ctx.letterSpacing = '0px';
         ctx.fillStyle = '#1f1b24';
         ctx.textAlign = 'center';
